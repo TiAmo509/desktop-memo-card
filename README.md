@@ -65,7 +65,7 @@ npm start
 
 ```bash
 npm run dist
-# 产物：dist/DesktopMemo-1.0.0-portable.exe
+# 产物：dist/DesktopMemo-1.0.1-portable.exe
 ```
 
 > 如果打包卡在下载依赖（国内网络常见），设置镜像后再跑：

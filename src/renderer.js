@@ -158,6 +158,7 @@
   const dock = {
     side: null,
     collapsed: false,
+    minimized: false, // 由主进程带过来：渲染层自己看不出窗口被最小化
     animating: false,
     waking: false, // 正在执行展开，避免连点触发多次
     epoch: 0, // 收起/展开的轮次；被新动作打断时旧流程自动作废
@@ -2730,6 +2731,7 @@
 
     dock.side = next.side === 'left' || next.side === 'right' ? next.side : null;
     dock.collapsed = next.collapsed === true;
+    dock.minimized = next.minimized === true;
     setDockClasses(dock.side);
 
     if (prevCollapsed && !dock.collapsed) {
@@ -2818,6 +2820,8 @@
   async function collapseCard(reason) {
     if (!native || !dock.side || dock.collapsed || dock.animating) return false;
     if (dock.busy > 0 || !el.lightbox.hidden) return false;
+    // 窗口最小化时本来就不在桌面上，收起毫无意义；主进程也会拒绝
+    if (dock.minimized) return false;
 
     dock.animating = true;
     const epoch = ++dock.epoch; // 这一轮收起的编号，被展开打断就作废
@@ -2864,9 +2868,14 @@
     }
 
     if (res && res.ok === false) {
-      // 主进程拒绝了（比如系统对话框开着）：把内容滑回来
+      // 主进程拒绝了（系统对话框开着 / 窗口最小化）：把内容滑回来
       document.body.classList.remove('is-leaving');
       dock.animating = false;
+      // 最小化时不要再起表，否则会每 2 秒「滑出→被拒→滑回」空转一轮
+      if (res.reason === 'minimized') {
+        dock.minimized = true;
+        return false;
+      }
       armCollapse(2000);
       return false;
     }
@@ -2901,6 +2910,7 @@
     }
 
     dock.collapsed = false;
+    dock.minimized = false;
     dock.animating = false;
     document.body.classList.remove('is-collapsed', 'is-leaving');
     noteActivity();

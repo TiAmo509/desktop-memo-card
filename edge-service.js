@@ -23,6 +23,14 @@ const HOVER_TICKS = 2; // 连续两次命中才展开，避免划过屏幕边缘
 
 let getWindow = () => null;
 let emit = () => {};
+/**
+ * 窗口「叫醒」出口。几何算完之后由主进程决定怎么把窗口弄到人眼前。
+ *
+ * 这一层只管坐标，不碰 show/focus 的原因：Windows 上从后台进程直接
+ * SetForegroundWindow 会被前台锁拦掉，需要主进程做置顶-取消置顶的绕行，
+ * 那套逻辑放在 main.js 里更清楚，这里只负责在正确时机喊一声。
+ */
+let onReveal = () => {};
 let side = null; // 'left' | 'right' | null
 let collapsed = false;
 let rest = null; // 展开态 bounds（真正要记住的位置）
@@ -92,6 +100,39 @@ function snapshotRest() {
   return rest;
 }
 
+/**
+ * 最小化的窗口必须先还原，再 setBounds。
+ *
+ * Windows 上对最小化窗口调 setBounds 不报错但会被吞掉；而 restore() 又会把
+ * 窗口退回「最小化之前」的矩形。所以顺序一定是「先 restore、后 setBounds」，
+ * 反过来就会出现「坐标算好了，窗口却不在那儿」——表现就是移到屏幕边缘后
+ * 任务栏图标亮了，窗口却要手点一下任务栏才出来。
+ */
+function unminimize() {
+  const w = win();
+  if (!w) return false;
+  try {
+    if (w.isMinimized()) {
+      w.restore();
+      return true;
+    }
+  } catch {
+    // 窗口正在销毁：交给下一次交互自愈
+  }
+  return false;
+}
+
+/** 通知主进程把窗口叫到人眼前。hover 不抢键盘焦点，其余操作照常抢 */
+function reveal(opts) {
+  const w = win();
+  if (!w) return;
+  try {
+    onReveal({ focus: (opts && opts.focus) !== false, reason: (opts && opts.reason) || 'expand' });
+  } catch {
+    // 主进程那一侧出错不能影响几何状态，否则窗口会卡在半途
+  }
+}
+
 function flushX(area, target) {
   rest.x = target === 'left' ? area.x : area.x + area.width - rest.width;
 }
@@ -119,6 +160,13 @@ function pointInside(p, rect) {
 /* ---------------------------------- 状态 ---------------------------------- */
 
 function state() {
+  const w = win();
+  let minimized = false;
+  try {
+    minimized = !!(w && w.isMinimized());
+  } catch {
+    minimized = false;
+  }
   return {
     side,
     collapsed,
@@ -126,6 +174,9 @@ function state() {
     tabHeight: TAB_HEIGHT,
     snapDistance: SNAP_DISTANCE,
     taskbarHidden,
+    // 渲染层拿不到窗口的最小化状态（visibilityState 最小化后仍是 visible），
+    // 由主进程带过去，省得它靠猜
+    minimized,
   };
 }
 
@@ -160,6 +211,9 @@ function snap(force) {
   const w = win();
   if (!w) return state();
 
+  // 最小化时读到的 bounds 可能是「最小化之前」的矩形，先还原再量
+  unminimize();
+
   if (collapsed) {
     // 收起状态下先摊开再吸附，避免在屏幕外算坐标
     collapsed = false;
@@ -180,6 +234,7 @@ function snap(force) {
   if (target) flushX(area, target);
 
   applyBounds(rest);
+  reveal({ focus: true, reason: 'snap' });
   return broadcast({ reason: 'snap' });
 }
 
@@ -206,6 +261,12 @@ function settle() {
   const w = win();
   if (!w || collapsed) return;
   if (Date.now() < applyingUntil) return; // 是自己在挪，不是用户拖的
+  /**
+   * 最小化会让 getBounds() 返回 Windows 的哨兵坐标（-21333 之类），
+   * 要是照着它 snapshot，rest 就被污染成屏幕外的位置，之后每次展开都会
+   * 算到一个看不见的地方。最小化期间一律不认窗口坐标。
+   */
+  if (w.isMinimized() || !w.isVisible()) return;
 
   snapshotRest();
   const area = areaFor(rest);
@@ -261,6 +322,14 @@ function collapse(reason) {
   if (!side) return { ...state(), ok: false, reason: 'undocked' };
   if (collapsed) return { ...state(), ok: true, reason: 'already' };
   if (dialogDepth > 0) return { ...state(), ok: false, reason: 'dialog' };
+  /**
+   * 最小化 / 被系统藏起来的窗口本来就不占桌面，再把它挪到屏幕外只会让
+   * 后续 restore() 的落点错乱（restore 会退回最小化前的矩形，跟这里算的
+   * 屏幕外坐标打架）。这种状态下直接拒绝，渲染层会把内容滑回来。
+   */
+  if (w.isMinimized() || !w.isVisible()) {
+    return { ...state(), ok: false, reason: 'minimized' };
+  }
 
   ensureRest();
   const area = areaFor(rest);
@@ -286,9 +355,16 @@ function collapse(reason) {
 function expand(reason) {
   const w = win();
   if (!w) return { ...state(), ok: false, reason: 'no-window' };
+
+  // 必须在读坐标之前还原：最小化时 getBounds() 是 -21333 这类哨兵值，
+  // 先量再还原，后面所有基于 rest 的计算都会错到屏幕外
+  unminimize();
+
   if (!collapsed) {
     // 正常情况已经是可调整大小；兜一层，防止上次收起后没恢复
     setResizable(true);
+    // 已经是摊开态也可能只是被别的窗口挡住 / 被最小化了，照样要叫到前面
+    reveal({ focus: reason !== 'hover', reason: reason || 'expand' });
     return { ...state(), ok: true, reason: 'already' };
   }
 
@@ -306,6 +382,7 @@ function expand(reason) {
   // 先恢复边框能力再挪回屏幕内，用户落地就能拖边改大小
   setResizable(true);
   applyBounds(rest);
+  reveal({ focus: reason !== 'hover', reason: reason || 'expand' });
   return broadcast({ ok: true, reason: reason || 'manual' });
 }
 
@@ -353,6 +430,7 @@ function tick() {
 function attach(options) {
   getWindow = (options && options.getWindow) || getWindow;
   emit = (options && options.onChange) || emit;
+  onReveal = (options && options.onReveal) || onReveal;
   const w = win();
   if (w) {
     snapshotRest();
@@ -410,9 +488,11 @@ function cursorInside() {
 
 function persist() {
   const w = win();
-  ensureRest();
+  // 最小化时窗口坐标是哨兵值，记下来会把下次启动的位置带偏
+  const trustworthy = !!(w && !w.isMinimized() && w.isVisible());
+  if (!rest && trustworthy) snapshotRest();
   return {
-    bounds: rest || (w ? w.getBounds() : null),
+    bounds: rest || (trustworthy ? w.getBounds() : null),
     dock: side,
     collapsed,
   };

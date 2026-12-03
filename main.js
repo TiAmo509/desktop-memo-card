@@ -87,7 +87,9 @@ function flushWindowState() {
   try {
     // 收起时窗口大部分在屏幕外，必须记住「摊开」时的位置，否则下次启动会落在屏幕外
     const persisted = edgeService.persist();
-    const bounds = (persisted && persisted.bounds) || mainWindow.getBounds();
+    const bounds = (persisted && persisted.bounds) || null;
+    // 最小化时 getBounds() 返回 Windows 的哨兵坐标，写进文件会让下次启动跑到屏幕外
+    if (!bounds || mainWindow.isMinimized()) return;
     const payload = {
       x: bounds.x,
       y: bounds.y,
@@ -162,6 +164,8 @@ function createWindow() {
     // 恢复上次的贴边（只贴边、不收起：启动永远是摊开可用的）
     edgeService.attach({
       getWindow: () => mainWindow,
+      // 几何算完后由这里决定怎么把窗口露出来（含最小化还原、前台锁绕行）
+      onReveal: (info) => revealWindow(info),
       onChange: (next) => {
         scheduleWindowStateSave();
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -187,6 +191,86 @@ function createWindow() {
     edgeService.dispose();
     mainWindow = null;
   });
+}
+
+/* ----------------------------- 把窗口叫到人眼前 ----------------------------- */
+
+let topBoostTimer = null;
+
+/**
+ * 显式地把窗口提到前台。贴边展开、点击窄条、全局热键、二次启动都走这里。
+ *
+ * 为什么不是一句 focus() 就够：Windows 有「前台锁」——只有当前持有焦点的
+ * 进程才被允许把别的窗口提到前台，其它进程调 SetForegroundWindow 会被静默
+ * 拒绝。一个收在屏幕外、又没有焦点的窗口直接 focus()，结果就是任务栏图标亮
+ * 了、窗口却不在最前面，得再点一次任务栏才出来。
+ *
+ * 可行的绕法是先临时置顶把 Z 序顶上去再撤回：置顶窗口的显示不受前台锁限制。
+ * 300ms 足够系统把窗口绘制出来，又不至于让用户察觉「刚才闪了一下置顶」。
+ *
+ * focus 传 false 时（悬停展开）只保证「看得见、在最上层」，不抢键盘焦点 ——
+ * 否则用户只是把鼠标划到屏幕边缘，正在别处打的字就被夺走了。
+ */
+function revealWindow(options) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const focus = !(options && options.focus === false);
+
+  // 最小化的窗口不还原，后面所有 setBounds 都是白做
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+  } catch {
+    // 窗口正在销毁
+  }
+
+  let wasTop = false;
+  try {
+    wasTop = mainWindow.isAlwaysOnTop();
+  } catch {
+    wasTop = false;
+  }
+
+  if (!wasTop) {
+    try {
+      mainWindow.setAlwaysOnTop(true, 'floating');
+    } catch {
+      // 个别环境不支持置顶，退化成普通 show/focus
+    }
+    if (topBoostTimer) clearTimeout(topBoostTimer);
+    topBoostTimer = setTimeout(() => {
+      topBoostTimer = null;
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      try {
+        mainWindow.setAlwaysOnTop(false);
+      } catch {
+        // 已经关掉了
+      }
+    }, 300);
+  }
+
+  try {
+    mainWindow.show();
+  } catch {
+    // 已经可见
+  }
+  try {
+    mainWindow.moveTop();
+  } catch {
+    // 少数窗口管理器不实现
+  }
+
+  if (focus) {
+    // Windows 上让系统把整个应用提到前台，比单窗口 focus 更容易成功
+    try {
+      app.focus({ steal: true });
+    } catch {
+      // 平台不支持该参数时忽略
+    }
+    try {
+      mainWindow.focus();
+    } catch {
+      // 前台锁仍然拒绝：此时窗口至少已经可见并在最上层
+    }
+  }
 }
 
 /* ----------------------------------- IPC ----------------------------------- */
@@ -258,6 +342,12 @@ ipcMain.handle('memo:import', async () => {
 
 ipcMain.handle('win:always-on-top', (_event, flag) => {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
+  // 用户手动改置顶时，取消 revealWindow 里那次临时置顶的撤回，否则 300ms 后
+  // 会把用户刚打开的置顶又关掉
+  if (topBoostTimer) {
+    clearTimeout(topBoostTimer);
+    topBoostTimer = null;
+  }
   const next = flag === true;
   mainWindow.setAlwaysOnTop(next, 'floating');
   scheduleWindowStateSave();
@@ -288,6 +378,12 @@ ipcMain.handle('edge:cursor-inside', () => edgeService.cursorInside());
 function toggleDockFromShortcut() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
+  // 最小化时按热键，用户要的是「把窗口叫回来」，不是继续收
+  if (mainWindow.isMinimized() || !mainWindow.isVisible()) {
+    revealWindow({ focus: true });
+    return;
+  }
+
   const s = edgeService.state();
 
   if (s.collapsed) {
@@ -309,11 +405,11 @@ function toggleDockFromShortcut() {
 }
 
 /**
- * 把收起的卡片叫回来。三条线同时走，谁先到算谁：
+ * 把收起的卡片叫回来。两条线同时走，谁先到算谁：
  *   1. 渲染层收指令 → 先挪窗口再滑入内容（有动画）
- *   2. 主进程直接 expand → 广播后渲染层 syncDock 会跟着去掉 is-collapsed
- *   3. 再补一次 show/focus，确保窗口回到前台
- * 只靠 (1) 的话，渲染层要是还没加载完或卡住，用户按热键就毫无反应。
+ *   2. 200ms 后仍是收起态说明渲染层没接住，主进程直接 expand 硬来
+ * 两条线都会经过 edgeService → onReveal → revealWindow，所以「窗口露出来」
+ * 这件事有兜底，不会出现指令发出去了、窗口却还收在屏幕外。
  */
 function wakeUp(reason) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -321,27 +417,22 @@ function wakeUp(reason) {
   const contents = mainWindow.webContents;
   if (!contents.isDestroyed()) contents.send('dock:command', 'expand');
 
-  // 200ms 后还没摊开就由主进程硬来：宁可少一段滑入动画，也不能叫不出来
+  // 先不管渲染层，立刻把窗口本身弄出来：最小化的还原、被挡住的提到前面
+  revealWindow({ focus: true });
+
   setTimeout(() => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (!edgeService.state().collapsed) return;
     edgeService.expand(reason || 'wake');
-    mainWindow.show();
-    mainWindow.focus();
+    revealWindow({ focus: true });
   }, 200);
-
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
 }
 
 /** 再次双击 exe / 从任务栏唤回：收起态要连内容一起摊开，不能只 show() */
 function focusExistingWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (edgeService.state().collapsed) wakeUp('second-instance');
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  revealWindow({ focus: true });
 }
 
 /* ---------------------------------- 生命周期 ---------------------------------- */
