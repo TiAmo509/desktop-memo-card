@@ -1,0 +1,36 @@
+# electron-builder 打包配置
+# 产物：dist/DesktopMemo-<version>-portable.exe（单文件，双击即用）
+appId: com.local.desktop-memo-card
+productName: 桌面备忘录
+copyright: Copyright © 2026
+
+directories:
+  output: dist
+  buildResources: build
+
+# 白名单：只把运行必需的文件放进 asar
+files:
+  - package.json
+  - main.js
+  - preload.js
+  - edge-service.js
+  - image-service.js
+  - src/**/*
+
+asar: true
+compression: normal
+
+win:
+  icon: build/icon.ico
+  # 未签名：首次运行可能触发 SmartScreen，属正常提示
+  target:
+    - target: portable
+      arch:
+        - x64
+
+portable:
+  # 中文文件名在压缩/传输链路上容易乱码，产物名用 ASCII；窗口与程序名仍是「桌面备忘录」
+  artifactName: DesktopMemo-${version}-portable.${ext}
+  # 运行时解压到 %TEMP%\DesktopMemo，退出即清理
+  unpackDirName: DesktopMemo
+  requestExecutionLevel: user

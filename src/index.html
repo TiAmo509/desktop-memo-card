@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: memo-img:; connect-src 'self' memo-img:;" />
+  <title>桌面备忘录</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="base.css" />
+  <link rel="stylesheet" href="components.css" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- 标题栏 / 可拖拽区 -->
+    <header class="titlebar">
+      <div class="viewtabs" role="tablist" aria-label="视图切换">
+        <button class="viewtab" id="tabMemo" type="button" role="tab" aria-selected="true" aria-controls="card" data-view="memo">
+          <span class="brand-dot"></span>
+          <span>备忘录</span>
+        </button>
+        <button class="viewtab" id="tabDaily" type="button" role="tab" aria-selected="false" aria-controls="daily" data-view="daily">
+          <svg class="viewtab-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="5.5" width="16" height="14" rx="2.5" />
+            <path d="M4 10h16M9 3.8v3.4M15 3.8v3.4" />
+          </svg>
+          <span>每日</span>
+        </button>
+      </div>
+      <div class="win-actions">
+        <button class="icon-btn" id="btnDock" type="button" title="贴边自动隐藏 (Ctrl+Shift+H)" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+            <path d="M16.2 5v14" />
+            <path d="M12.8 9.5L15.3 12l-2.5 2.5" />
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnPin" type="button" title="切换置顶" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14.6 3.6l5.8 5.8" />
+            <path d="M12.9 5.3l5.8 5.8-2.6 1.1-4.4 4.4-1.2 3.4-4.5-4.5 3.4-1.2 4.4-4.4z" />
+            <path d="M8.2 15.8l-4.4 4.4" />
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnMin" type="button" title="最小化">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg>
+        </button>
+        <button class="icon-btn icon-btn--close" id="btnClose" type="button" title="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 临时模式提示条 -->
+    <div class="banner" id="banner" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="banner-icon">
+        <path d="M12 8.5v3.2M12 15.4v.1" />
+        <path d="M10.3 4.9L3.6 16.6A2 2 0 0 0 5.3 19.6h13.4a2 2 0 0 0 1.7-3L13.7 4.9a2 2 0 0 0-3.4 0z" />
+      </svg>
+      <span id="bannerText">当前为临时模式，关闭后数据会丢失</span>
+    </div>
+
+    <!-- 标题切换条：一个 chip 就是一个标题（可能含多条记录） -->
+    <nav class="chipbar" id="chipbar" aria-label="标题列表">
+      <div class="chips" id="chips"></div>
+      <button class="chip-add" id="btnNew" type="button" title="新建标题 (Ctrl+N)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
+      </button>
+    </nav>
+
+    <!-- 空状态 -->
+    <section class="empty" id="empty" hidden>
+      <svg class="empty-art" viewBox="0 0 96 96" aria-hidden="true">
+        <rect x="18" y="14" width="60" height="68" rx="10" />
+        <path d="M30 32h36M30 44h36M30 56h22" />
+      </svg>
+      <h2 class="empty-title">还没有标题</h2>
+      <p class="empty-desc">一个标题下可以放多条记录</p>
+      <button class="btn btn--primary" id="btnEmptyNew" type="button">新建第一个标题</button>
+    </section>
+
+    <!-- 主卡片 -->
+    <main class="card" id="card">
+      <div class="card-head">
+        <textarea
+          class="memo-title"
+          id="memoTitle"
+          rows="1"
+          placeholder="标题"
+          maxlength="80"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="标题"
+        ></textarea>
+        <div class="card-tools">
+          <button class="icon-btn icon-btn--sm" id="btnAddImage" type="button" title="添加图片（也可直接粘贴或拖入）">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+              <circle cx="8.6" cy="9.6" r="1.4" />
+              <path d="M4.2 16.4l4.3-3.9a1.6 1.6 0 0 1 2.1 0l3.2 2.9M14 14.2l1.7-1.5a1.6 1.6 0 0 1 2.1 0l2 1.8" />
+            </svg>
+          </button>
+          <button class="icon-btn icon-btn--sm" id="btnExport" type="button" title="导出备份">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4.5v9.8M8.2 10.9l3.8 3.8 3.8-3.8" />
+              <path d="M5 16.9v1.6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-1.6" />
+            </svg>
+          </button>
+          <button class="icon-btn icon-btn--sm" id="btnImport" type="button" title="导入备份">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 14.6V4.8M8.2 8.6L12 4.8l3.8 3.8" />
+              <path d="M5 16.9v1.6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-1.6" />
+            </svg>
+          </button>
+          <button class="icon-btn icon-btn--sm icon-btn--danger" id="btnDelete" type="button" title="删除这个标题及其记录">删除</button>
+        </div>
+      </div>
+
+      <!-- 处理进度：这个标题下已处理多少条 -->
+      <div class="progress" id="progress" hidden>
+        <div class="progress-track">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <span class="progress-text" id="progressText">0/0 已处理</span>
+      </div>
+
+      <!-- 记录列表 -->
+      <ul class="items" id="items" aria-label="记录列表"></ul>
+
+      <!-- 新增记录 -->
+      <form class="item-add" id="itemAdd">
+        <span class="item-add-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 6.5v11M6.5 12h11" /></svg>
+        </span>
+        <textarea
+          class="item-add-input"
+          id="itemAddInput"
+          rows="1"
+          placeholder="添加一条记录，回车确认"
+          maxlength="200"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="添加记录"
+        ></textarea>
+      </form>
+
+      <section class="imgstrip" id="imgstrip" aria-label="图片">
+        <div class="imgstrip-list" id="imgstripList"></div>
+      </section>
+
+      <footer class="card-foot">
+        <div class="meta" id="meta">
+          <span class="meta-item" id="metaCreated">创建 —</span>
+          <span class="meta-sep">·</span>
+          <span class="meta-item" id="metaUpdated">更新 —</span>
+        </div>
+        <button class="save-state save-state--sm" id="memoState" type="button" data-state="saved" disabled>
+          <span class="dot"></span>
+          <span class="memo-state-text" id="memoStateText">已保存</span>
+        </button>
+      </footer>
+    </main>
+
+    <!-- 每日任务视图 -->
+    <section class="daily" id="daily" aria-label="每日任务" hidden>
+      <div class="daynav">
+        <button class="daynav-btn" id="dayPrev" type="button" title="前一天" aria-label="前一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6.5L8.5 12l5.5 5.5" /></svg>
+        </button>
+        <button class="daynav-label" id="dayLabel" type="button" title="回到今天">
+          <span class="daynav-date" id="dayDate">—</span>
+          <span class="daynav-week" id="dayWeek"></span>
+          <span class="daynav-today" id="dayTodayMark" hidden>今天</span>
+        </button>
+        <button class="daynav-btn" id="dayNext" type="button" title="后一天" aria-label="后一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6.5L15.5 12 10 17.5" /></svg>
+        </button>
+      </div>
+
+      <!-- 当天任务完成度 -->
+      <div class="progress day-progress" id="dayProgress" hidden>
+        <div class="progress-track">
+          <div class="progress-bar" id="dayProgressBar"></div>
+        </div>
+        <span class="progress-text" id="dayProgressText">0/0 已完成</span>
+      </div>
+
+      <ul class="items tasks" id="tasks" aria-label="当天任务"></ul>
+
+      <!-- 新增任务：默认收起，点下面的按钮展开 -->
+      <form class="task-add" id="taskAdd" hidden>
+        <textarea
+          class="task-add-title"
+          id="taskTitle"
+          rows="1"
+          maxlength="80"
+          placeholder="任务标题"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="任务标题"
+        ></textarea>
+        <textarea
+          class="task-add-content"
+          id="taskContent"
+          rows="1"
+          maxlength="1000"
+          placeholder="补充内容（可选）"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="任务内容"
+        ></textarea>
+        <div class="task-add-actions">
+          <button class="btn btn--ghost" id="taskCancel" type="button">取消</button>
+          <button class="btn btn--primary" id="taskSubmit" type="submit">添加</button>
+        </div>
+      </form>
+
+      <button class="task-add-trigger" id="taskAddTrigger" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
+        <span>添加任务</span>
+      </button>
+    </section>
+
+    <!-- 底部状态栏 -->
+    <div class="statusbar">
+      <button class="save-state" id="saveState" type="button" data-state="idle" disabled>
+        <span class="dot"></span>
+        <span class="save-text" id="saveText">已就绪</span>
+      </button>
+      <span class="counter" id="counter">0 条记录</span>
+    </div>
+
+    <!-- 提示浮层 -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- 拖拽落区高亮 -->
+    <div class="dropzone" id="dropzone" hidden>
+      <div class="dropzone-inner">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+          <path d="M12 9.2v6.2M9.2 12l2.8 2.8 2.8-2.8" />
+        </svg>
+        <span>松手即可加入图片</span>
+      </div>
+    </div>
+
+    <!-- 图片放大查看 -->
+    <div class="lightbox" id="lightbox" hidden>
+      <div class="lightbox-bar">
+        <span class="lightbox-info" id="lightboxInfo"></span>
+        <div class="lightbox-actions">
+          <button class="lb-btn" id="btnImgDelete" type="button">删除</button>
+          <button class="lb-btn lb-btn--ghost" id="btnImgClose" type="button">关闭</button>
+        </div>
+      </div>
+      <div class="lightbox-stage" id="lightboxStage">
+        <img id="lightboxImg" alt="备忘录图片" />
+      </div>
+    </div>
+  </div>
+
+  <!-- 贴边收起后的边缘标签：这是唯一的可见区域，也是展开热区的视觉锚点 -->
+  <button class="edge-tab" id="edgeTab" type="button" tabindex="0" aria-label="展开备忘录" title="展开备忘录（Ctrl+Shift+H）">
+    <svg class="edge-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14.5 7.5L10 12l4.5 4.5" />
+    </svg>
+  </button>
+
+  <input type="file" id="importFile" accept="application/json,.json" hidden />
+  <input type="file" id="imageFile" accept="image/*" multiple hidden />
+  <script src="renderer.js"></script>
+</body>
+</html>

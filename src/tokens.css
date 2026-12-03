@@ -1,0 +1,181 @@
+/* ============================================================================
+ * 令牌层（Design Tokens）— 只用变量，不含任何选择器样式
+ * 所有语义色都标注了在对应底色上的对比度，均满足 WCAG AA（正文 4.5:1）
+ * ========================================================================= */
+
+:root {
+  color-scheme: light;
+
+  /* ---------------------------------- 色板 ---------------------------------- */
+  /* 暖纸（Paper）：产品的主色域，卡片是纸、背景是桌面 */
+  --paper-0: #fffdfa;
+  --paper-50: #f7f4ed;
+  --paper-100: #f3efe6;
+  --paper-200: #e6e0d4;
+  --paper-300: #d8d1c3;
+
+  /* 墨（Ink）：文字与描边 */
+  --ink-900: #23201c;
+  --ink-500: #55504a;
+  --ink-400: #7a7368;
+  --ink-300: #a8a196;
+
+  /* -------------------------------- 语义色 -------------------------------- */
+  --color-bg: var(--paper-100);
+  --color-surface: var(--paper-0);
+  --color-surface-soft: var(--paper-50);
+
+  --color-text: var(--ink-900);          /* 16.0:1 on surface */
+  --color-text-secondary: var(--ink-500); /* 7.3:1 on surface */
+  --color-text-muted: var(--ink-400);     /* 4.6:1 on surface —— 最小字号也达标 */
+
+  --color-border: var(--paper-200);
+  --color-border-soft: #efeae0;
+
+  /* 主色：陶土橙。白字在 --color-accent 上为 5.1:1 */
+  --color-accent: #a75a26;
+  --color-accent-hover: #93491a;
+  --color-accent-soft: #f6e7dc;
+  --color-on-accent: #ffffff;
+
+  /* 成功：已处理 / 已保存。5.1:1 on surface */
+  --color-success: #3d7a4b;
+  --color-success-soft: #e7f2e9;
+
+  /* 警示：待处理 / 待保存。5.4:1 on surface */
+  --color-warning: #8f5f16;
+  --color-warning-soft: #fbf0d7;
+
+  /* 危险：失败 / 删除。5.4:1 on surface */
+  --color-danger: #c0392b;
+  --color-danger-soft: #fbe7e4;
+  --color-on-danger: #ffffff;
+
+  /* ------------------------ 业务状态（处理状态）------------------------ */
+  --state-todo: var(--color-warning);
+  --state-todo-soft: var(--color-warning-soft);
+  --state-done: var(--color-success);
+  --state-done-soft: var(--color-success-soft);
+
+  /* ------------------------------ 字体与字号 ------------------------------ */
+  --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --text-2xs: 10px;
+  --text-xs: 10.5px;
+  --text-sm: 11.5px;
+  --text-md: 12.5px;
+  --text-base: 13px;
+  --text-lg: 14.5px;
+  --text-xl: 16px;
+
+  --leading-tight: 1.35;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.72;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* -------------------------------- 间距 4pt ------------------------------- */
+  --space-05: 2px;
+  --space-1: 4px;
+  --space-15: 6px;
+  --space-2: 8px;
+  --space-25: 10px;
+  --space-3: 12px;
+  --space-35: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* --------------------------------- 圆角 --------------------------------- */
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-window: 14px;
+  --radius-pill: 999px;
+
+  /* --------------------------------- 投影 --------------------------------- */
+  --shadow-1: 0 1px 2px rgba(60, 48, 32, 0.06);
+  --shadow-2: 0 1px 2px rgba(60, 48, 32, 0.05), 0 2px 6px rgba(60, 48, 32, 0.07);
+  --shadow-3: 0 2px 6px rgba(60, 48, 32, 0.06), 0 10px 30px rgba(60, 48, 32, 0.14);
+  --shadow-4: 0 8px 22px rgba(0, 0, 0, 0.28);
+
+  /* --------------------------------- 动效 --------------------------------- */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.3, 1);
+  --ease-slide: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-base: 200ms;
+  --duration-slow: 260ms;
+  --duration-slide: 240ms; /* 贴边收起/展开的内容滑行时长 */
+
+  /* --------------------------------- 层级 --------------------------------- */
+  --z-toast: 20;
+  --z-dropzone: 30;
+  --z-lightbox: 40;
+  --z-edge-tab: 15;
+
+  /* ------------------------------- 控件尺寸 -------------------------------- */
+  --control-xs: 18px;
+  --control-sm: 24px;
+  --control-md: 26px;
+  --control-lg: 30px;
+  --tap-min: 44px; /* 触屏场景下的最小可点区域 */
+
+  /* ------------------------------- 贴边尺寸 -------------------------------- */
+  --edge-peek: 14px; /* 收起后留在屏幕内的宽度 = 展开热区宽度 */
+  --edge-tab-h: 112px; /* 边缘标签高度 */
+}
+
+/* ================================ 深色主题 ================================ */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --paper-0: #232120;
+    --paper-50: #26231f;
+    --paper-100: #1a1817;
+    --paper-200: #35312c;
+    --paper-300: #45403a;
+
+    --ink-900: #ece6dd;
+    --ink-500: #bdb5aa;
+    --ink-400: #918a80;
+
+    --color-bg: #1a1817;
+    --color-surface: #232120;
+    --color-surface-soft: #26231f;
+
+    --color-text: #ece6dd;            /* 12.9:1 */
+    --color-text-secondary: #bdb5aa;  /* 8.1:1 */
+    --color-text-muted: #918a80;      /* 4.7:1 */
+
+    --color-border: #35312c;
+    --color-border-soft: #2c2925;
+
+    --color-accent: #cf7f4e;          /* 配深色字，非白字 */
+    --color-accent-hover: #da8b5c;
+    --color-accent-soft: #3a2c24;
+    --color-on-accent: #241a12;
+
+    --color-success: #6fae7c;         /* 6.1:1 */
+    --color-success-soft: #24352a;
+
+    --color-warning: #d1a054;
+    --color-warning-soft: #33281a;
+
+    --color-danger: #e2705f;
+    --color-danger-soft: #3a2320;
+    --color-on-danger: #2a1512;
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.35);
+    --shadow-3: 0 2px 6px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.5);
+    --shadow-4: 0 8px 22px rgba(0, 0, 0, 0.45);
+  }
+}

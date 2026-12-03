@@ -1,0 +1,21 @@
+# 依赖
+node_modules/
+
+# 构建产物（安装包通过 GitHub Releases 分发，不进仓库）
+dist/
+build/*.tmp
+
+# 日志与临时文件
+*.log
+_.*
+*.tmp
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地工具与工作记录（不属于源码）
+.workbuddy/

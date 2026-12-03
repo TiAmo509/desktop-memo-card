@@ -1,0 +1,34 @@
+{
+  "name": "desktop-memo-card",
+  "version": "1.0.0",
+  "description": "简洁轻量的桌面备忘录小卡片：贴边自动隐藏，支持多标题记录与每日任务",
+  "author": "TiAmo509",
+  "license": "MIT",
+  "homepage": "https://github.com/TiAmo509/desktop-memo-card#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TiAmo509/desktop-memo-card.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TiAmo509/desktop-memo-card/issues"
+  },
+  "keywords": [
+    "electron",
+    "memo",
+    "notes",
+    "sticky-notes",
+    "desktop-widget",
+    "todo"
+  ],
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64",
+    "dist:dir": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "43.3.0",
+    "electron-builder": "^26.18.0"
+  }
+}
