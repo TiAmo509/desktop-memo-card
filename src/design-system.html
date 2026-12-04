@@ -805,6 +805,61 @@
       </div>
       <div class="panel-note">3px 轨道，成功色填充，只在有记录时出现；没有记录时整行隐藏，不留空轨道。</div>
 
+      <!-- 归档 -->
+      <h3>归档 Archive</h3>
+      <div class="stage stage--stack">
+        <div class="archive-hint" style="margin:0">
+          <span class="archive-hint-text">3 条记录已全部处理</span>
+          <button class="archive-go" type="button">归档</button>
+        </div>
+
+        <ul class="archive-list" style="margin:0;flex:0 0 auto;overflow:visible">
+          <li class="arc" data-open="false">
+            <div class="arc-head">
+              <button class="arc-toggle" type="button" aria-expanded="false">
+                <svg class="arc-caret" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9.5 6.5L15 12l-5.5 5.5" />
+                </svg>
+                <span class="arc-name">需求评审（9 月）</span>
+              </button>
+              <button class="arc-restore" type="button">恢复</button>
+            </div>
+            <div class="arc-sub">
+              <span class="arc-meta">2 条记录 · 归档于 12-04 09:02</span>
+              <button class="arc-del" type="button">删除</button>
+            </div>
+          </li>
+
+          <li class="arc" data-open="true">
+            <div class="arc-head">
+              <button class="arc-toggle" type="button" aria-expanded="true">
+                <svg class="arc-caret" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9.5 6.5L15 12l-5.5 5.5" />
+                </svg>
+                <span class="arc-name">打印机故障排查</span>
+              </button>
+              <button class="arc-restore" type="button">恢复</button>
+            </div>
+            <div class="arc-sub">
+              <span class="arc-meta">1 条记录 · 归档于 12-04 08:59</span>
+              <button class="arc-del is-arming" type="button">确认删除</button>
+            </div>
+            <ul class="arc-items">
+              <li class="arc-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.6l4.3 4.3L19 7.2" /></svg>
+                <span>换一根网线后恢复</span>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+      <div class="panel-note">
+        归档以「一个标题 + 它当时的全部记录」为单位，所以入口只在整块都完成时才出现在卡片里，
+        是一条安静的一次性提示带，不用常驻按钮占位。<br />
+        归档条目可展开查看记录（只读），恢复后原样回到列表，记录 id、完成状态、图片引用都不变；
+        删除沿用二次确认，3 秒未确认自动取消，和记录行、标题删除的手感一致。
+      </div>
+
       <!-- 保存状态 -->
       <h3>保存状态 Save state</h3>
       <div class="specimen" style="gap:18px">
@@ -1034,7 +1089,7 @@
           <tr><th>层</th><th>文件</th><th>只放什么</th></tr>
           <tr><td>令牌</td><td><code>tokens.css</code></td><td>颜色 / 字号 / 间距 / 圆角 / 投影 / 动效 / 层级变量</td></tr>
           <tr><td>基础</td><td><code>base.css</code></td><td>复位、元素默认值、焦点环、选区、减少动效</td></tr>
-          <tr><td>组件</td><td><code>components.css</code></td><td>按钮、chip、徽标、记录行、进度、提示、空态、图片</td></tr>
+          <tr><td>组件</td><td><code>components.css</code></td><td>按钮、chip、徽标、记录行、进度、归档、提示、空态、图片</td></tr>
           <tr><td>应用</td><td><code>app.css</code></td><td>窗口外壳、标题栏、卡片与状态栏的编排</td></tr>
           <tr><td>规范页</td><td><code>design-system.html</code></td><td>本页：引用上面三层，只展示不定义</td></tr>
         </table>

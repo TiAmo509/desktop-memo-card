@@ -28,6 +28,15 @@
           </svg>
           <span>每日</span>
         </button>
+        <button class="viewtab" id="tabArchive" type="button" role="tab" aria-selected="false" aria-controls="archive" data-view="archive">
+          <svg class="viewtab-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8.5h16M6.6 8.5V17a2 2 0 0 0 2 2h6.8a2 2 0 0 0 2-2V8.5" />
+            <path d="M5.2 8.5l1.1-3.1A1.8 1.8 0 0 1 8 4.2h8a1.8 1.8 0 0 1 1.7 1.2l1.1 3.1" />
+            <path d="M10 12.6h4" />
+          </svg>
+          <span>归档</span>
+          <span class="viewtab-count" id="tabArchiveCount" hidden>0</span>
+        </button>
       </div>
       <div class="win-actions">
         <button class="icon-btn" id="btnDock" type="button" title="贴边自动隐藏 (Ctrl+Shift+H)" aria-pressed="false">
@@ -126,6 +135,12 @@
         <span class="progress-text" id="progressText">0/0 已处理</span>
       </div>
 
+      <!-- 归档入口：只有这个标题下的记录全部处理完才出现 -->
+      <div class="archive-hint" id="archiveHint" hidden>
+        <span class="archive-hint-text" id="archiveHintText">这个标题下的记录都处理完了</span>
+        <button class="archive-go" id="btnArchive" type="button">归档</button>
+      </div>
+
       <!-- 记录列表 -->
       <ul class="items" id="items" aria-label="记录列表"></ul>
 
@@ -221,6 +236,26 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v11M6.5 12h11" /></svg>
         <span>添加任务</span>
       </button>
+    </section>
+
+    <!-- 归档区：已归档的标题与它们当时已完成的记录 -->
+    <section class="archive" id="archive" aria-label="归档" hidden>
+      <div class="archive-head">
+        <span class="archive-heading">已归档</span>
+        <span class="archive-heading-count" id="archiveHeadCount">0 个标题</span>
+      </div>
+
+      <ul class="archive-list" id="archiveList" aria-label="归档列表"></ul>
+
+      <div class="archive-empty" id="archiveEmpty" hidden>
+        <svg class="archive-empty-art" viewBox="0 0 78 78" aria-hidden="true">
+          <path d="M12 28h54M19 28v30a8 8 0 0 0 8 8h24a8 8 0 0 0 8-8V28" />
+          <path d="M16 28l4-11a6 6 0 0 1 5.7-4.2h26.6A6 6 0 0 1 58 17l4 11" />
+          <path d="M31 43h16" />
+        </svg>
+        <h2 class="empty-title">还没有归档</h2>
+        <p class="empty-desc">一个标题下的记录全部处理完后，就能把它归档到这里</p>
+      </div>
     </section>
 
     <!-- 底部状态栏 -->

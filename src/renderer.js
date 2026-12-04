@@ -43,6 +43,24 @@
   const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   const DAY_WATCH_MS = 20000; // 跨自然日检查间隔
 
+  /* ------------------------------- 归档：规则 ------------------------------- */
+  /*
+   * 归档的单位是「一个标题及其全部记录」，不是单条记录 —— 单条记录完成后
+   * 仍然留在原地（勾掉划走即可），只有整块都做完了才值得从列表里挪走。
+   * 想放宽/收紧这个门槛，只改 requireAllDone 与 canArchive()。
+   */
+  const ARCHIVE_RULES = {
+    // 必须至少有一条记录：空标题归档没有意义，也容易误触
+    requireAtLeastOne: true,
+    // 必须全部完成：还有待处理的不允许归档
+    requireAllDone: true,
+    // 归档上限，避免归档区无限膨胀（到上限会提示先清理）
+    cap: 100,
+  };
+
+  // 数据结构版本：v5 起有 archives 字段。旧数据没有它也能正常读
+  const SCHEMA_VERSION = 5;
+
   const ALLOWED_IMAGE_RE = /^[a-z0-9][a-z0-9_-]{5,60}\.(png|jpg|jpeg|webp|gif|avif)$/i;
   const CLOSE_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
@@ -62,6 +80,8 @@
     bannerText: $('bannerText'),
     tabMemo: $('tabMemo'),
     tabDaily: $('tabDaily'),
+    tabArchive: $('tabArchive'),
+    tabArchiveCount: $('tabArchiveCount'),
     chips: $('chips'),
     chipbar: $('chipbar'),
     empty: $('empty'),
@@ -90,6 +110,13 @@
     progress: $('progress'),
     progressBar: $('progressBar'),
     progressText: $('progressText'),
+    archiveHint: $('archiveHint'),
+    archiveHintText: $('archiveHintText'),
+    btnArchive: $('btnArchive'),
+    archive: $('archive'),
+    archiveList: $('archiveList'),
+    archiveEmpty: $('archiveEmpty'),
+    archiveHeadCount: $('archiveHeadCount'),
     metaCreated: $('metaCreated'),
     metaUpdated: $('metaUpdated'),
     memoState: $('memoState'),
@@ -128,13 +155,14 @@
    * 模块顶层执行时它还在 TDZ 里。真正的初始值在 boot() 里由 loadState() 给出。
    */
   let state = {
-    version: 4,
+    version: SCHEMA_VERSION,
     activeId: null,
     view: 'memo',
     memos: [],
+    archives: [],
     daily: { activeDate: '', days: [] },
   };
-  let view = 'memo'; // 'memo' | 'daily'，与 state.view 同步
+  let view = 'memo'; // 'memo' | 'daily' | 'archive'，与 state.view 同步
   let storageOk = true;
   let dayTicker = null;
   let lastSeenDay = '';
@@ -143,6 +171,9 @@
   let itemArmTimer = null;
   let imageArmTimer = null;
   let taskArmTimer = null;
+  let archiveArmTimer = null;
+  /** 归档里展开着的条目（只存内存，重绘后保持展开状态） */
+  const openArchives = new Set();
   let toastTimer = null;
   let limitToastAt = 0;
   let bootNotice = null;
@@ -434,17 +465,56 @@
     return { activeDate, days };
   }
 
+  /* ------------------------------ 归档：数据 ------------------------------ */
+
+  /**
+   * 归档条目 = 一个完整的标题快照 + 归档时间。
+   * 保留原 memo 的 id、记录 id、图片引用，恢复时才能原样放回，
+   * 也保证「归档 → 恢复」不产生任何数据变形。
+   */
+  function normalizeArchive(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const memo = normalizeMemo(raw);
+    if (!memo) return null;
+    const archivedAt = Number.isFinite(raw.archivedAt) ? raw.archivedAt : memo.updatedAt;
+    return { ...memo, archivedAt };
+  }
+
+  function normalizeArchives(raw) {
+    const list = [];
+    const seen = new Set();
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        const arc = normalizeArchive(item);
+        if (!arc || seen.has(arc.id)) continue;
+        seen.add(arc.id);
+        list.push(arc);
+        if (list.length >= ARCHIVE_RULES.cap) break;
+      }
+    }
+    // 最近归档的在前
+    list.sort((a, b) => b.archivedAt - a.archivedAt);
+    return list;
+  }
+
+  function normalizeView(value) {
+    if (value === 'daily') return 'daily';
+    if (value === 'archive') return 'archive';
+    return 'memo';
+  }
+
   function emptyState() {
     return {
-      version: 4,
+      version: SCHEMA_VERSION,
       activeId: null,
       view: 'memo',
       memos: [],
+      archives: [],
       daily: { activeDate: todayStamp(), days: [] },
     };
   }
 
-  function setStateFromMemos(memos, preferredId, daily, preferredView) {
+  function setStateFromMemos(memos, preferredId, daily, preferredView, archives) {
     const seen = new Set();
     const unique = [];
     for (const m of memos) {
@@ -460,10 +530,11 @@
         ? unique[0].id
         : null;
     return {
-      version: 4,
+      version: SCHEMA_VERSION,
       activeId,
-      view: preferredView === 'daily' ? 'daily' : 'memo',
+      view: normalizeView(preferredView),
       memos: unique,
+      archives: archives || [],
       daily: daily || { activeDate: todayStamp(), days: [] },
     };
   }
@@ -508,10 +579,12 @@
       return emptyState();
     }
 
-    // memos 和 daily 任一存在就算可读：兼容只有备忘录的旧数据，也兼容只有任务的备份
+    // memos / daily / archives 任一存在就算可读：
+    // 兼容只有备忘录的旧数据、只有任务的备份，以及只有归档的备份
     const hasMemos = Array.isArray(parsed.memos);
     const hasDaily = parsed.daily && Array.isArray(parsed.daily.days);
-    if (!hasMemos && !hasDaily) {
+    const hasArchives = Array.isArray(parsed.archives);
+    if (!hasMemos && !hasDaily && !hasArchives) {
       quarantineCorrupt(raw);
       bootNotice = '本地数据格式异常，已备份并重置';
       return emptyState();
@@ -522,7 +595,8 @@
       memos,
       parsed.activeId,
       normalizeDaily(parsed.daily),
-      parsed.view
+      parsed.view,
+      normalizeArchives(parsed.archives)
     );
   }
 
@@ -538,6 +612,12 @@
 
     try {
       pruneEmptyDays();
+      // 归档被恢复 / 删除后，展开集合里不该留下死 id
+      if (openArchives.size) {
+        for (const id of openArchives) {
+          if (!state.archives.some((a) => a.id === id)) openArchives.delete(id);
+        }
+      }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       storageOk = true;
       return { ok: true };
@@ -963,20 +1043,27 @@
 
   function render() {
     const isDaily = view === 'daily';
-    el.daily.hidden = !isDaily;
-    el.tabMemo.setAttribute('aria-selected', String(!isDaily));
-    el.tabDaily.setAttribute('aria-selected', String(isDaily));
+    const isArchive = view === 'archive';
 
-    if (isDaily) {
-      // 任务视图不参与备忘录那套显隐，统一收起来，避免两层内容叠在窗口里
+    el.daily.hidden = !isDaily;
+    el.archive.hidden = !isArchive;
+    el.tabMemo.setAttribute('aria-selected', String(view === 'memo'));
+    el.tabDaily.setAttribute('aria-selected', String(isDaily));
+    el.tabArchive.setAttribute('aria-selected', String(isArchive));
+    paintArchiveCount();
+
+    if (isDaily || isArchive) {
+      // 任务视图、归档视图不参与备忘录那套显隐，统一收起来，避免两层内容叠在窗口里
       el.card.hidden = true;
       el.chipbar.hidden = true;
       el.empty.hidden = true;
       resetDeleteArm();
       resetItemArm();
       resetImageArm();
+      resetArchiveArm();
       closeLightbox();
-      renderDaily();
+      if (isDaily) renderDaily();
+      else renderArchive();
       return;
     }
 
@@ -986,12 +1073,14 @@
     resetDeleteArm();
     resetItemArm();
     resetImageArm();
+    resetArchiveArm();
     closeLightbox();
 
     if (!memo) {
       el.card.hidden = true;
       el.chipbar.hidden = true;
       el.empty.hidden = false;
+      el.archiveHint.hidden = true;
       el.title.value = '';
       el.items.replaceChildren();
       el.progress.hidden = true;
@@ -1011,6 +1100,7 @@
     updateMeta(memo);
     paintRecordState(memo.id);
     updateProgress(memo);
+    paintArchiveHint(memo);
     fitAllFields();
   }
 
@@ -1209,6 +1299,7 @@
 
     updateMeta(memo);
     updateProgress(memo);
+    paintArchiveHint(memo);
     paintChipState(memo.id);
     flushSave();
   }
@@ -1234,6 +1325,7 @@
     renderItems(memo);
     updateMeta(memo);
     updateProgress(memo);
+    paintArchiveHint(memo);
     paintChipState(memo.id);
     flushSave();
     toast('已删除一条记录');
@@ -1263,6 +1355,7 @@
     renderItems(memo);
     updateMeta(memo);
     updateProgress(memo);
+    paintArchiveHint(memo);
     paintChipState(memo.id);
     flushSave();
     el.items.scrollTop = el.items.scrollHeight;
@@ -1543,7 +1636,7 @@
   /* ------------------------------ 每日任务：交互 ------------------------------ */
 
   function setView(next) {
-    const target = next === 'daily' ? 'daily' : 'memo';
+    const target = normalizeView(next);
     if (view === target) return;
     flushIfPending();
     view = target;
@@ -1792,6 +1885,8 @@
 
   function createMemo() {
     flushIfPending();
+    // 从归档视图按 Ctrl+N 新建：先回到备忘录视图，否则卡片是隐藏的
+    if (view !== 'memo') setView('memo');
 
     const now = Date.now();
     const memo = { id: uid(), title: '', items: [], images: [], createdAt: now, updatedAt: now };
@@ -1860,6 +1955,275 @@
     } else {
       setStatus('error', '删除未能写入本地 · 点此重试');
       setRecordState(state.activeId, 'error');
+    }
+  }
+
+  /* --------------------------------- 归档 --------------------------------- */
+
+  /** 当前标题是否满足归档条件（集中在这里，改规则只动 ARCHIVE_RULES） */
+  function canArchive(memo) {
+    if (!memo) return false;
+    const items = memo.items || [];
+    if (ARCHIVE_RULES.requireAtLeastOne && !items.length) return false;
+    if (ARCHIVE_RULES.requireAllDone && items.some((it) => it.done !== true)) return false;
+    return true;
+  }
+
+  /** 只有全部处理完时才露出归档入口；顺手把条数写进提示 */
+  function paintArchiveHint(memo) {
+    const ok = canArchive(memo);
+    el.archiveHint.hidden = !ok;
+    if (ok) el.archiveHintText.textContent = memo.items.length + ' 条记录已全部处理';
+  }
+
+  function paintArchiveCount() {
+    const n = state.archives.length;
+    el.tabArchiveCount.hidden = !n;
+    el.tabArchiveCount.textContent = String(n);
+  }
+
+  /**
+   * 归档当前标题：把「标题 + 它的记录 + 图片」整块挪到归档区。
+   * 其他标题、每日任务一律不碰；未处理的记录本来就不允许归档到这里。
+   */
+  function archiveActive() {
+    const memo = getActive();
+    if (!memo) return;
+
+    if (!canArchive(memo)) {
+      toast('这个标题下还有未处理的记录', 'error');
+      return;
+    }
+    if (state.archives.length >= ARCHIVE_RULES.cap) {
+      toast('归档区已达上限（' + ARCHIVE_RULES.cap + ' 个标题），请先清理', 'error');
+      return;
+    }
+
+    flushIfPending();
+
+    const index = state.memos.findIndex((m) => m.id === memo.id);
+    if (index < 0) return;
+
+    const archived = { ...memo, archivedAt: Date.now() };
+    state.memos.splice(index, 1);
+    state.archives.unshift(archived);
+    state.archives.sort((a, b) => b.archivedAt - a.archivedAt);
+    recordStates.delete(memo.id);
+
+    // 归档后落到相邻的标题上；这是最后一个就回到空态
+    state.activeId = state.memos.length
+      ? state.memos[Math.min(index, state.memos.length - 1)].id
+      : null;
+
+    render();
+    const result = persist();
+    if (result.ok) {
+      setStatus('saved', '已保存 · ' + fmtClock(Date.now()));
+      setRecordState(state.activeId, 'saved');
+      toast('已归档「' + displayTitle(memo) + '」· ' + memo.items.length + ' 条记录');
+    } else {
+      setStatus('error', '归档未能写入本地 · 点此重试');
+      setRecordState(state.activeId, 'error');
+    }
+  }
+
+  /** 把归档放回备忘录列表，内容和归档前完全一致 */
+  function restoreArchive(id) {
+    const index = state.archives.findIndex((a) => a.id === id);
+    if (index < 0) return;
+
+    flushIfPending();
+
+    const arc = state.archives[index];
+    state.archives.splice(index, 1);
+    openArchives.delete(id);
+
+    // 极端情况（通过备份导入又拿到同 id）换个 id，避免列表里出现两条同 id
+    const memoId = state.memos.some((m) => m.id === arc.id) ? uid() : arc.id;
+    const now = Date.now();
+    const memo = {
+      id: memoId,
+      title: arc.title,
+      items: arc.items,
+      images: arc.images || [],
+      createdAt: arc.createdAt,
+      updatedAt: now,
+    };
+
+    state.memos.unshift(memo);
+    state.activeId = memo.id;
+    if (view === 'archive') {
+      view = 'memo';
+      state.view = 'memo';
+    }
+
+    render();
+    const result = persist();
+    if (result.ok) {
+      setStatus('saved', '已保存 · ' + fmtClock(Date.now()));
+      setRecordState(memo.id, 'saved');
+      toast('已恢复「' + displayTitle(memo) + '」');
+    } else {
+      setStatus('error', '恢复未能写入本地 · 点此重试');
+      setRecordState(memo.id, 'error');
+    }
+  }
+
+  function resetArchiveArm() {
+    clearTimeout(archiveArmTimer);
+    archiveArmTimer = null;
+    el.archiveList.querySelectorAll('.arc-del.is-arming').forEach((btn) => {
+      btn.classList.remove('is-arming');
+      btn.textContent = '删除';
+      btn.title = '从归档中永久删除';
+    });
+  }
+
+  /** 从归档里彻底删除（二次确认，和记录/标题的删除一致） */
+  function deleteArchive(id, btn) {
+    if (!btn.classList.contains('is-arming')) {
+      resetArchiveArm();
+      btn.classList.add('is-arming');
+      btn.textContent = '确认删除';
+      btn.title = '再次点击确认删除（3 秒后取消）';
+      archiveArmTimer = setTimeout(resetArchiveArm, DELETE_ARM_MS);
+      return;
+    }
+
+    resetArchiveArm();
+    const index = state.archives.findIndex((a) => a.id === id);
+    if (index < 0) return;
+
+    const arc = state.archives[index];
+    // 归档里的图片文件跟着清掉，避免留下孤儿文件
+    if (native && Array.isArray(arc.images)) {
+      for (const img of arc.images) {
+        if (img && img.file) native.deleteImage(img.file).catch(() => {});
+      }
+    }
+
+    state.archives.splice(index, 1);
+    openArchives.delete(id);
+
+    render();
+    const result = persist();
+    if (result.ok) {
+      setStatus('saved', '已保存 · ' + fmtClock(Date.now()));
+      toast('已从归档中删除');
+    } else {
+      setStatus('error', '删除未能写入本地 · 点此重试');
+    }
+  }
+
+  const ARC_CHECK_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.6l4.3 4.3L19 7.2"/></svg>';
+  const ARC_CARET_ICON =
+    '<svg class="arc-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg>';
+
+  function buildArchiveRow(arc) {
+    const open = openArchives.has(arc.id);
+
+    const li = document.createElement('li');
+    li.className = 'arc';
+    li.dataset.id = arc.id;
+    li.dataset.open = String(open);
+
+    const head = document.createElement('div');
+    head.className = 'arc-head';
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'arc-toggle';
+    toggle.dataset.action = 'open';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.title = open ? '收起记录' : '查看记录';
+    toggle.innerHTML = ARC_CARET_ICON;
+
+    const name = document.createElement('span');
+    name.className = 'arc-name';
+    name.textContent = displayTitle(arc);
+    toggle.appendChild(name);
+
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'arc-restore';
+    restore.dataset.action = 'restore';
+    restore.textContent = '恢复';
+    restore.title = '放回备忘录列表';
+
+    head.append(toggle, restore);
+
+    const sub = document.createElement('div');
+    sub.className = 'arc-sub';
+
+    const meta = document.createElement('span');
+    meta.className = 'arc-meta';
+    const bits = [arc.items.length + ' 条记录', '归档于 ' + fmtDateTime(arc.archivedAt)];
+    if (arc.images && arc.images.length) bits.push('含 ' + arc.images.length + ' 张图片');
+    meta.textContent = bits.join(' · ');
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'arc-del';
+    del.dataset.action = 'delete';
+    del.textContent = '删除';
+    del.title = '从归档中永久删除';
+
+    sub.append(meta, del);
+    li.append(head, sub);
+
+    if (open) {
+      const list = document.createElement('ul');
+      list.className = 'arc-items';
+      for (const item of arc.items) {
+        const row = document.createElement('li');
+        row.className = 'arc-item';
+        row.innerHTML = ARC_CHECK_ICON;
+        const text = document.createElement('span');
+        text.textContent = item.text; // 用户内容只走 textContent
+        row.appendChild(text);
+        list.appendChild(row);
+      }
+      if (!arc.items.length) {
+        const row = document.createElement('li');
+        row.className = 'arc-item';
+        row.textContent = '这个标题没有记录';
+        list.appendChild(row);
+      }
+      li.appendChild(list);
+    }
+
+    return li;
+  }
+
+  function renderArchive() {
+    const list = state.archives;
+
+    el.archiveHeadCount.textContent = list.length + ' 个标题';
+    el.archiveEmpty.hidden = list.length > 0;
+    el.archiveList.hidden = !list.length;
+    el.counter.textContent = list.length ? list.length + ' 个已归档标题' : '0 个归档';
+
+    const frag = document.createDocumentFragment();
+    for (const arc of list) frag.appendChild(buildArchiveRow(arc));
+    el.archiveList.replaceChildren(frag);
+  }
+
+  /** 展开/收起一条归档的记录 */
+  function toggleArchiveOpen(id) {
+    const arc = state.archives.find((a) => a.id === id);
+    if (!arc) return;
+
+    if (openArchives.has(id)) openArchives.delete(id);
+    else openArchives.add(id);
+
+    // 只重绘这一条，列表滚动位置不动。
+    // 不用 id 拼选择器：导入进来的 id 可能带引号/方括号，拼进去会直接抛 SyntaxError
+    const rows = el.archiveList.children;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].dataset.id !== id) continue;
+      rows[i].replaceWith(buildArchiveRow(arc));
+      break;
     }
   }
 
@@ -1965,60 +2329,70 @@
   }
 
   /**
-   * 打包备份：图片以 base64 内嵌，保证 JSON 单文件即可完整还原。
-   * 同时保留 file 字段，方便同机直接复用已有文件。
+   * 打包单个标题（备忘录或归档条目共用）：
+   * 图片以 base64 内嵌，保证 JSON 单文件即可完整还原；同时保留 file 字段，
+   * 方便同机直接复用已有文件。
    */
-  async function buildExportPayload() {
-    const memos = [];
+  async function packMemo(memo) {
+    const images = [];
+    for (const img of memo.images || []) {
+      const item = {
+        id: img.id,
+        mime: img.mime,
+        width: img.width,
+        height: img.height,
+        bytes: img.bytes,
+      };
 
-    for (const memo of state.memos) {
-      const images = [];
-      for (const img of memo.images || []) {
-        const item = {
-          id: img.id,
-          mime: img.mime,
-          width: img.width,
-          height: img.height,
-          bytes: img.bytes,
-        };
-
-        let dataUrl = img.data || '';
-        if (!dataUrl && native && img.file) {
-          try {
-            const res = await native.readImage(img.file);
-            if (res && res.ok) dataUrl = res.dataUrl;
-          } catch {
-            /* 文件缺失就不带内容，导入时可跳过 */
-          }
+      let dataUrl = img.data || '';
+      if (!dataUrl && native && img.file) {
+        try {
+          const res = await native.readImage(img.file);
+          if (res && res.ok) dataUrl = res.dataUrl;
+        } catch {
+          /* 文件缺失就不带内容，导入时可跳过 */
         }
-
-        if (dataUrl) item.data = dataUrl;
-        if (img.file) item.file = img.file;
-        images.push(item);
       }
 
-      memos.push({
-        id: memo.id,
-        title: memo.title,
-        items: (memo.items || []).map((it) => ({
-          id: it.id,
-          text: it.text,
-          done: it.done === true,
-          createdAt: it.createdAt,
-          updatedAt: it.updatedAt,
-        })),
-        images,
-        createdAt: memo.createdAt,
-        updatedAt: memo.updatedAt,
-      });
+      if (dataUrl) item.data = dataUrl;
+      if (img.file) item.file = img.file;
+      images.push(item);
+    }
+
+    return {
+      id: memo.id,
+      title: memo.title,
+      items: (memo.items || []).map((it) => ({
+        id: it.id,
+        text: it.text,
+        done: it.done === true,
+        createdAt: it.createdAt,
+        updatedAt: it.updatedAt,
+      })),
+      images,
+      createdAt: memo.createdAt,
+      updatedAt: memo.updatedAt,
+    };
+  }
+
+  async function buildExportPayload() {
+    const memos = [];
+    for (const memo of state.memos) memos.push(await packMemo(memo));
+
+    const archives = [];
+    for (const arc of state.archives) {
+      const packed = await packMemo(arc);
+      packed.archivedAt = arc.archivedAt;
+      archives.push(packed);
     }
 
     return JSON.stringify(
       {
         app: 'desktop-memo-card',
-        version: 4,
+        version: SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         memos,
+        archives,
         daily: dailyForExport(),
       },
       null,
@@ -2030,7 +2404,7 @@
     flushIfPending();
 
     const hasTasks = state.daily.days.some((day) => day.tasks.length > 0);
-    if (!state.memos.length && !hasTasks) {
+    if (!state.memos.length && !state.archives.length && !hasTasks) {
       toast('还没有可导出的内容');
       return;
     }
@@ -2159,8 +2533,9 @@
     }
 
     const rawMemos = Array.isArray(parsed.memos) ? parsed.memos : [];
+    const rawArchives = Array.isArray(parsed.archives) ? parsed.archives : [];
     const hasDailyField = parsed.daily && Array.isArray(parsed.daily.days);
-    if (!rawMemos.length && !hasDailyField) {
+    if (!rawMemos.length && !rawArchives.length && !hasDailyField) {
       toast('不是有效的备份文件，已保留原有数据', 'error');
       return false;
     }
@@ -2173,25 +2548,44 @@
       incoming.push(memo);
     }
 
+    const incomingArchives = [];
+    for (const raw of rawArchives) {
+      const arc = normalizeArchive(raw);
+      if (!arc) continue;
+      arc.images = await materializeImages(arc.images || []);
+      incomingArchives.push(arc);
+    }
+
     const incomingDaily = normalizeDaily(parsed.daily);
     const incomingTasks = incomingDaily.days.reduce((n, d) => n + d.tasks.length, 0);
 
+    // 备忘录和归档共用一个 id 空间：同一条内容不能既在列表里又在归档里
     const existing = new Set(state.memos.map((m) => m.id));
-    const fresh = incoming.filter((m) => !existing.has(m.id));
+    state.archives.forEach((a) => existing.add(a.id));
 
-    // 备忘录重复 + 没有新任务 = 真的没东西可导
-    if (!fresh.length && !incomingTasks) {
-      toast(
-        incoming.length ? '这些备忘录已存在，无需重复导入' : '备份里没有可导入的内容',
-        'error'
-      );
+    const fresh = incoming.filter((m) => !existing.has(m.id));
+    fresh.forEach((m) => existing.add(m.id));
+    const freshArchives = incomingArchives.filter((a) => !existing.has(a.id));
+
+    // 备忘录重复 + 归档重复 + 没有新任务 = 真的没东西可导
+    if (!fresh.length && !freshArchives.length && !incomingTasks) {
+      toast('这些内容已存在，无需重复导入', 'error');
       return false;
     }
 
     flushIfPending();
 
-    if (fresh.length) {
-      state = setStateFromMemos(state.memos.concat(fresh), fresh[0].id, state.daily, state.view);
+    if (fresh.length || freshArchives.length) {
+      const archives = state.archives
+        .concat(freshArchives.slice(0, Math.max(0, ARCHIVE_RULES.cap - state.archives.length)))
+        .sort((a, b) => b.archivedAt - a.archivedAt);
+      state = setStateFromMemos(
+        state.memos.concat(fresh),
+        fresh.length ? fresh[0].id : state.activeId,
+        state.daily,
+        state.view,
+        archives
+      );
     }
     const addedTasks = mergeDaily(incomingDaily);
 
@@ -2203,6 +2597,7 @@
       setStatus('saved', '已保存 · ' + fmtClock(Date.now()));
       const parts = [];
       if (fresh.length) parts.push(fresh.length + ' 条备忘录');
+      if (freshArchives.length) parts.push(freshArchives.length + ' 条归档');
       if (addedTasks) parts.push(addedTasks + ' 条任务');
       toast('已导入 ' + parts.join('、'));
     } else {
@@ -2240,15 +2635,19 @@
 
     el.tabMemo.addEventListener('click', () => setView('memo'));
     el.tabDaily.addEventListener('click', () => setView('daily'));
+    el.tabArchive.addEventListener('click', () => setView('archive'));
 
-    // tablist 的键盘习惯：左右方向键在两个视图之间移动
-    [el.tabMemo, el.tabDaily].forEach((tab) => {
+    // tablist 的键盘习惯：左右方向键在视图之间移动
+    const viewTabs = [el.tabMemo, el.tabDaily, el.tabArchive];
+    viewTabs.forEach((tab, i) => {
       tab.addEventListener('keydown', (event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
-        const next = view === 'daily' ? 'memo' : 'daily';
-        setView(next);
-        (next === 'daily' ? el.tabDaily : el.tabMemo).focus();
+        const step = event.key === 'ArrowRight' ? 1 : -1;
+        const nextIndex = (i + step + viewTabs.length) % viewTabs.length;
+        const nextTab = viewTabs[nextIndex];
+        setView(nextTab.dataset.view);
+        nextTab.focus();
       });
     });
 
@@ -2347,6 +2746,30 @@
     el.chips.addEventListener('click', (event) => {
       const chip = event.target.closest('.chip');
       if (chip && chip.dataset.id) switchTo(chip.dataset.id);
+    });
+
+    /* -------------------------------- 归档 -------------------------------- */
+
+    el.btnArchive.addEventListener('click', archiveActive);
+
+    el.archiveList.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-action]');
+      if (!action) return;
+      const row = action.closest('.arc');
+      if (!row) return;
+      const id = row.dataset.id;
+
+      if (action.dataset.action === 'open') {
+        toggleArchiveOpen(id);
+        return;
+      }
+      if (action.dataset.action === 'restore') {
+        restoreArchive(id);
+        return;
+      }
+      if (action.dataset.action === 'delete') {
+        deleteArchive(id, action);
+      }
     });
 
     el.btnNew.addEventListener('click', createMemo);
@@ -2651,6 +3074,7 @@
         }
         resetItemArm();
         resetTaskArm();
+        resetArchiveArm();
         const focusedRow = document.activeElement && document.activeElement.closest
           ? document.activeElement.closest('.item-text')
           : null;
@@ -3042,7 +3466,7 @@
     document.body.classList.toggle('is-electron', hasNative);
 
     state = loadState();
-    view = state.view === 'daily' ? 'daily' : 'memo';
+    view = normalizeView(state.view);
 
     // 打开就看到今天；历史日期仍能通过左右箭头翻回去
     if (DAILY_RULES.openOnToday) state.daily.activeDate = todayStamp();
@@ -3065,7 +3489,7 @@
     startDayWatcher();
 
     const hasTasks = state.daily.days.some((day) => day.tasks.length > 0);
-    if (state.memos.length || hasTasks) {
+    if (state.memos.length || state.archives.length || hasTasks) {
       setStatus('saved', '已保存 · ' + fmtClock(Date.now()));
     }
   }

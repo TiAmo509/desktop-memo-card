@@ -114,12 +114,43 @@ body.is-electron .app {
   flex: 0 0 auto;
 }
 
+/* 归档数量：贴在标签右侧的小胶囊，0 时整个隐藏，避免占位 */
+.viewtab-count {
+  flex: 0 0 auto;
+  min-width: 14px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border-soft);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.viewtab[aria-selected="true"] .viewtab-count {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
 .brand-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--color-accent);
   opacity: 0.85;
+}
+
+/* 极窄窗口（最小 320px）下压缩标签内边距，给右侧窗口按钮让出空隙 */
+@media (max-width: 360px) {
+  .viewtab {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .viewtab-count {
+    padding: 0 3px;
+  }
 }
 
 .win-actions {
@@ -272,6 +303,46 @@ body.is-electron .app {
   border-top: 1px solid var(--color-border-soft);
 }
 
+/* ============================== 归档入口条 ============================== */
+/*
+ * 只在「当前标题下的记录全部处理完」时出现，所以做成一条安静的提示带：
+ * 不抢标题和列表的视觉重量，出现时用一次上浮过渡说明它是新状态。
+ */
+
+.archive-hint {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  padding: 4px 6px 4px 9px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  animation: archive-hint-in var(--duration-base) var(--ease-out);
+}
+
+@keyframes archive-hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.archive-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ============================== 每日任务 ============================== */
 /*
  * 与主卡片共用一套节奏：外层 padding 一致，列表沿用 .items（负 6px 外扩），
@@ -420,6 +491,84 @@ body.is-electron .app {
   justify-content: flex-end;
   gap: 6px;
   padding-top: 5px;
+}
+
+/* ============================== 归档区 ============================== */
+/* 与每日任务同一套节奏：padding 一致，列表沿用 .items 的负外扩，切视图不跳 */
+
+.archive {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--space-35) 4px;
+}
+
+.archive-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 9px 0 6px;
+}
+
+.archive-heading {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+}
+
+.archive-heading-count {
+  font-size: var(--text-2xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0 -6px;
+  padding: 2px 6px 6px;
+}
+
+.archive-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.archive-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.archive-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--color-border);
+}
+
+.archive-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-4) var(--space-6);
+  text-align: center;
+}
+
+.archive-empty-art {
+  width: 60px;
+  height: 60px;
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  opacity: 0.4;
+  stroke-width: 2;
 }
 
 /* ============================== 页脚 ============================== */
