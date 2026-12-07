@@ -9,6 +9,23 @@ const edgeService = require('./edge-service');
 // 自定义图片协议必须在 app ready 之前注册
 imageService.registerScheme();
 
+/*
+ * 放宽 GPU 进程的沙箱。
+ *
+ * 有些环境（企业 EDR、远程桌面、虚拟机）会拒绝 GPU 进程创建沙箱，返回
+ * access denied；Chromium 连续重试几次后直接 FATAL 退出，用户看到的是
+ * 「双击 exe 没反应」，连报错都没有。本项目就踩到过（exit_code=5）。
+ *
+ * 只关 GPU 沙箱、不关渲染进程沙箱，硬件加速照常工作；渲染进程仍然沙箱化。
+ * 这张卡片只加载本地文件（CSP 已锁死，无远程内容、无外部导航），GPU 沙箱
+ * 在这里的防护价值有限，换来的是「一定能启动」。
+ *
+ * 想恢复默认：启动时加 --enable-gpu-sandbox。
+ */
+if (!process.argv.includes('--enable-gpu-sandbox')) {
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+}
+
 // 开发时 app 名是 package.json 的 name，打包后可能变成 productName（中文），
 // userData 目录会跟着变 —— 固定成同一个目录，换 exe 之后原来的备忘录还在。
 try {
