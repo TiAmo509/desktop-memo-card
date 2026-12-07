@@ -161,11 +161,15 @@ body.is-electron .app {
 }
 
 /* ============================== 切换条 ============================== */
+/*
+ * 标题多的时候横向滚动是够不到底部的：桌面鼠标没有横向滚轮，滚动条又藏起来了。
+ * 所以改成换行排布 —— 两三个标题一行，最多占三行；再多就在条内纵向滚动（滚轮天然可用）。
+ */
 
 .chipbar {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-15);
   padding: 7px var(--space-25);
   background: var(--color-surface-soft);
@@ -174,26 +178,42 @@ body.is-electron .app {
 
 .chips {
   display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: flex-start;
   gap: var(--space-15);
   flex: 1 1 auto;
   min-width: 0;
   padding: 1px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  /* 右侧渐隐，暗示还有更多 chip 可横向滚动 */
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
-}
-
-.chips.is-flush {
-  mask-image: none;
-  -webkit-mask-image: none;
+  /* 三行单行 chip（1 + 27 + 6 + 27 + 6 + 27 + 1）刚好放下，再多就滚动 */
+  max-height: 96px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* 预留滚动条宽度：滚动条出现时不会因为变窄而重新折行 */
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .chips::-webkit-scrollbar {
-  display: none;
+  width: 6px;
+}
+
+.chips::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chips::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--color-border);
+}
+
+.chips::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* 新增按钮贴第一行，不随标题行数垂直居中 */
+.chip-add {
+  margin-top: 1px;
 }
 
 /* ============================== 主卡片 ============================== */

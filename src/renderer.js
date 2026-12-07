@@ -11,6 +11,7 @@
   const MAX_TITLE = 80;
   const MAX_ITEM = 200; // 单条记录字数上限
   const MAX_ITEMS = 50; // 每个标题下最多记录条数
+  const CHIPBAR_MAX = 96; // 标题条最多占这么高（约三行），再多就条内滚动
   const SAVE_DELAY = 400;
   const DELETE_ARM_MS = 3000;
 
@@ -992,16 +993,52 @@
 
     el.chips.replaceChildren(frag);
 
+    // 标题可能换行排布：切到某个标题时把它滚进可视区域
     const active = el.chips.querySelector('[aria-current="true"]');
     if (active && active.scrollIntoView) {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+  }
 
-    // 内容没超宽时去掉右侧渐隐，避免最后一条被无谓地淡化
-    requestAnimationFrame(() => {
-      const flush = el.chips.scrollWidth <= el.chips.clientWidth + 1;
-      el.chips.classList.toggle('is-flush', flush);
+  /**
+   * 标题换行后的高度收敛。
+   *
+   * 只按「完整的行」来定高：直接把 max-height 卡在 96px，遇到两行折行的标题
+   * 会把最后一行切掉半截，看起来像渲染坏了。这里量出每一行的底边，取不超过
+   * 上限的最后一条整行，剩下的交给滚动。
+   */
+  function snapChipbar() {
+    const box = el.chips;
+    // 不在可见视图里（每日 / 归档）时量不到，等切回来再算
+    if (!box || !box.offsetParent) return;
+
+    box.style.maxHeight = '';
+    if (box.scrollHeight <= CHIPBAR_MAX + 1) return; // 没超，自适应高度
+
+    const base = box.getBoundingClientRect().top;
+    const rows = new Map(); // 行顶 → 该行底边
+    box.querySelectorAll('.chip').forEach((chip) => {
+      const r = chip.getBoundingClientRect();
+      const top = Math.round(r.top - base);
+      rows.set(top, Math.max(rows.get(top) || 0, Math.round(r.bottom - base)));
     });
+
+    const bottoms = Array.from(rows.values()).sort((a, b) => a - b);
+    let fit = 0;
+    for (const bottom of bottoms) {
+      if (bottom > CHIPBAR_MAX) break;
+      fit = bottom;
+    }
+    // 极端情况：单个标题高过上限，没有整行可放，退化成按上限裁切
+    if (!fit) fit = CHIPBAR_MAX;
+
+    box.style.maxHeight = fit + 1 + 'px'; // +1 补容器下内边距
+
+    // 收敛后当前标题可能被滚出视野
+    const active = box.querySelector('[aria-current="true"]');
+    if (active && active.scrollIntoView) {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   function updateMeta(memo) {
@@ -1102,6 +1139,7 @@
     updateProgress(memo);
     paintArchiveHint(memo);
     fitAllFields();
+    snapChipbar();
   }
 
   /* -------------------------------- 文本折行 -------------------------------- */
@@ -3103,6 +3141,8 @@
       fitRaf = requestAnimationFrame(() => {
         fitRaf = 0;
         fitAllFields();
+        // 宽度变了标题会重新折行，行数也可能变，得重新收敛高度
+        snapChipbar();
       });
     });
 
